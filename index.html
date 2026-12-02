@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0706" />
+    <link rel="icon" href="data:," />
+    <title>미믹 상점</title>
+    <!-- 로딩 화면: 게임 스타일·장면이 준비되기 전에 꾸밈 없는 HTML(큰 아이콘 등)이 잠깐 보이지 않게,
+         페이지 자체에 넣은 최소 스타일로 화면 전체를 덮는다. 새로고침·언어 변경·첫 실행 모두 같다. main.ts가 준비되면 걷는다. -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; }
+      #app { visibility: hidden; }
+      #boot { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: #000;
+        color: rgba(236, 228, 214, 0.75); font: 700 15px/1 "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+        letter-spacing: 0.18em; transition: opacity 0.35s ease-out; }
+      #boot.done { opacity: 0; pointer-events: none; }
+      #boot span::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: boot-dots 1.2s steps(4) infinite; }
+      @keyframes boot-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+    </style>
+    <script type="module" crossorigin src="/mimic-shop-play/assets/index-BTB1UcYQ.js"></script>
+    <link rel="stylesheet" crossorigin href="/mimic-shop-play/assets/index-FUq6SIDB.css">
+  </head>
+  <body>
+    <div id="boot" role="status" aria-live="polite"><span id="boot-text">로딩 중</span></div>
+    <script>
+      // 저장된 언어에 맞춰 로딩 문구를 바로 바꾼다(번역 파일이 오기 전이라 여기서 직접)
+      try {
+        var l = localStorage.getItem('mimic-shop.lang') || ((navigator.language || '').toLowerCase().indexOf('ko') === 0 ? 'ko' : 'en');
+        if (l === 'en') { document.getElementById('boot-text').textContent = 'LOADING'; document.documentElement.lang = 'en'; }
+      } catch (e) {}
+    </script>
+    <main id="app">
+      <canvas id="game-canvas" aria-label="미믹 상점 게임 화면" data-i18n-aria="app.canvas"></canvas>
+      <div id="hud">
+        <div id="purse">
+          <div class="chip chip-gold" title="골드" data-i18n-title="hud.gold">
+            <img class="ico ico-coin" src="/mimic-shop-play/hud/coin.png" alt="" aria-hidden="true">
+            <strong id="gold">0</strong>
+          </div>
+          <div class="chip" title="열쇠" data-i18n-title="hud.keys">
+            <img class="ico" src="/mimic-shop-play/hud/key.png" alt="" aria-hidden="true">
+            <b id="keys">0</b>
+          </div>
+          <div class="chip" title="별조각" data-i18n-title="hud.shards">
+            <img class="ico" src="/mimic-shop-play/hud/shard.png" alt="" aria-hidden="true">
+            <b id="shards">0</b>
+          </div>
+        </div>
+        <button id="nav-left" class="nav" type="button" aria-label="왼쪽 보기" data-i18n-aria="hud.navLeft">◀</button>
+        <button id="nav-right" class="nav" type="button" aria-label="오른쪽 보기" data-i18n-aria="hud.navRight">▶</button>
+        <div id="crosshair"></div>
+        <div id="banner"></div>
+        <div id="toast"></div>
+        <div id="hint"></div>
+        <div id="fast" data-i18n="hud.fast">▶▶ 빠르게</div>
+      </div>
+      <svg class="lobby-defs" width="0" height="0" aria-hidden="true" focusable="false">
+        <filter id="ink-edge" x="-10%" y="-5%" width="130%" height="110%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.012 0.05" numOctaves="4" seed="7" result="n" />
+          <feDisplacementMap in="SourceGraphic" in2="n" scale="140" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+        <filter id="ink-fine" x="-10%" y="-5%" width="130%" height="110%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="2" seed="3" result="n" />
+          <feDisplacementMap in="SourceGraphic" in2="n" scale="26" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </svg>
+      <!-- 모든 메뉴 화면이 함께 쓰는 배경 한 겹: 빛바램·어둠·왼쪽 잉크 패널. 화면이 바뀌면 이 한 겹의 밝기·폭만 부드럽게 바뀐다
+           (화면마다 배경을 따로 깔면 바꿀 때마다 번쩍이거나 갑자기 어두워진다). data-screen은 main.ts가 정한다 -->
+      <div id="scrim" aria-hidden="true"><div class="lobby-ink"><i class="ink-a"></i><i class="ink-b"></i></div></div>
+      <div id="lobby" hidden>
+        <!-- 왼쪽 잉크 패널: 붓으로 찢은 듯한 가장자리(SVG 난류 변위). 오른쪽에는 빛바랜 상점 장면이 보인다 -->
+        <div class="lobby-ink" aria-hidden="true"><i class="ink-a"></i><i class="ink-b"></i></div>
+        <section class="lobby" aria-labelledby="lobby-title">
+          <h1 id="lobby-title" class="lobby-title" data-i18n="app.title">미믹 상점</h1>
+          <p class="lobby-tag" data-i18n="lobby.tag">상자 하나에 운을 걸고, 주인의 입은 피하세요</p>
+          <nav class="lobby-menu" data-i18n-aria="lobby.menu" aria-label="메인 메뉴">
+            <button id="lobby-continue" class="lb-item" type="button" hidden><span data-i18n="lobby.continue">이어하기</span><small id="lobby-continue-info"></small></button>
+            <button id="lobby-start" class="lb-item" type="button"><span data-i18n="lobby.start">새 판 시작</span></button>
+            <button id="lobby-tree" class="lb-item" type="button"><span data-i18n="lobby.tree">강화 나무</span></button>
+            <button id="lobby-ach" class="lb-item" type="button"><span data-i18n="lobby.achievements">도전과제</span></button>
+            <button id="lobby-settings" class="lb-item" type="button"><span data-i18n="lobby.settings">설정</span></button>
+            <button id="lobby-quit" class="lb-item" type="button"><span data-i18n="lobby.quit">게임 종료</span></button>
+          </nav>
+          <dl class="lobby-stats">
+            <div><dt data-i18n="lobby.teeth">모은 이빨</dt><dd><span class="tooth" aria-hidden="true"></span><b id="lobby-teeth">0</b></dd></div>
+            <div><dt data-i18n="lobby.bestNight">가장 오래 버틴 밤</dt><dd><b id="lobby-best-night">-</b></dd></div>
+            <div><dt data-i18n="lobby.bestGold">최고 골드</dt><dd><b id="lobby-best-gold">-</b></dd></div>
+          </dl>
+        </section>
+        <p class="lobby-esc"><kbd>ESC</kbd> <span data-i18n="lobby.quitShort">종료</span></p>
+      </div>
+      <div id="menu" hidden>
+        <section class="menu-panel" aria-labelledby="menu-title">
+          <header class="menu-head">
+            <div class="menu-titles"><h1 id="menu-title" data-i18n="menu.title">주인의 이빨 · 강화 나무</h1><p class="menu-sub" data-i18n="menu.sub">판이 끝날 때 얻은 이빨로 강화를 해금합니다. 강화는 다음 판부터 계속 적용됩니다.</p></div>
+            <p class="menu-teeth"><span class="tooth" aria-hidden="true"></span><b id="menu-teeth">0</b> <span data-i18n="menu.teeth">이빨</span></p>
+          </header>
+          <div id="menu-tree" class="menu-tree"></div>
+          <footer class="menu-foot">
+            <div id="menu-detail" class="menu-detail"></div>
+            <button id="menu-back" class="menu-start" type="button"><span data-i18n="menu.back">로비로</span> <kbd>Esc</kbd></button>
+          </footer>
+        </section>
+      </div>
+      <div id="charm-card" hidden>
+        <article class="parchment" role="dialog" aria-modal="true" aria-labelledby="cc-name">
+          <button id="cc-close" class="cc-close" type="button" aria-label="닫기" data-i18n-aria="card.close">✕</button>
+          <div class="cc-head">
+            <img id="cc-icon" class="cc-icon" alt="" />
+            <div>
+              <p id="cc-kind" class="cc-kind"></p>
+              <h2 id="cc-name"></h2>
+              <p id="cc-tags" class="cc-tags"></p>
+            </div>
+          </div>
+          <p id="cc-desc" class="cc-desc"></p>
+          <h3 data-i18n="card.levels">레벨별 효과</h3>
+          <ol id="cc-levels" class="cc-levels"></ol>
+          <p id="cc-sets" class="cc-sets"></p>
+          <div class="cc-foot">
+            <span id="cc-state" class="cc-state"></span>
+            <button id="cc-action" class="cc-action" type="button"></button>
+          </div>
+        </article>
+      </div>
+      <div id="pause" class="sheet-layer" hidden>
+        <div class="lobby-ink" aria-hidden="true"><i class="ink-a"></i><i class="ink-b"></i></div>
+        <section class="sheet pause-sheet" aria-labelledby="pause-title">
+          <h2 id="pause-title" data-i18n="pause.title">잠시 멈춤</h2>
+          <div id="pause-main" class="sheet-list">
+            <button id="pause-resume" class="lobby-btn primary" type="button"><span data-i18n="pause.resume">계속하기</span><kbd>Esc</kbd></button>
+            <button id="pause-lobby" class="lobby-btn" type="button" data-i18n="pause.lobby">로비로</button>
+            <button id="pause-settings" class="lobby-btn" type="button" data-i18n="pause.settings">설정</button>
+            <button id="pause-quit" class="lobby-btn" type="button" data-i18n="pause.quit">게임 종료</button>
+          </div>
+          <div id="pause-confirm" class="sheet-confirm" hidden>
+            <p id="pause-q"></p>
+            <div class="sheet-row">
+              <button id="pause-no" class="lobby-btn" type="button" data-i18n="pause.no">아니요</button>
+              <button id="pause-yes" class="lobby-btn danger" type="button" data-i18n="pause.yes">예</button>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div id="settings" class="sheet-layer" hidden>
+        <div class="lobby-ink wide" aria-hidden="true"><i class="ink-a"></i><i class="ink-b"></i></div>
+        <section class="sheet settings-sheet" aria-labelledby="settings-title">
+          <h2 id="settings-title" data-i18n="set.title">설정</h2>
+          <div class="set-rows">
+            <div class="set-row"><span class="set-label" id="set-display-l" data-i18n="set.display">화면 모드</span>
+              <div class="seg" role="group" aria-labelledby="set-display-l"><button type="button" data-display="fullscreen" data-i18n="set.fullscreen">전체 화면</button><button type="button" data-display="window" data-i18n="set.window">창 화면</button><button type="button" data-display="borderless" data-i18n="set.borderless">전체 창 화면</button></div></div>
+            <div class="set-row"><label class="set-label" for="set-res" data-i18n="set.res">해상도</label><select id="set-res" class="set-select"></select></div>
+            <div class="set-row"><label class="set-label" for="set-vol" data-i18n="set.volume">음량</label>
+              <div class="set-vol"><input id="set-vol" type="range" min="0" max="100" step="1"><output id="set-vol-out" for="set-vol">80</output><button id="set-mute" class="set-toggle" type="button"></button></div></div>
+            <div class="set-row"><span class="set-label" id="set-shake-l" data-i18n="set.shake">화면 흔들림</span><button id="set-shake" class="set-toggle" type="button" aria-labelledby="set-shake-l set-shake"></button></div>
+            <div class="set-row"><span class="set-label" id="set-lang-l" data-i18n="menu.lang">언어</span>
+              <div class="set-lang"><div class="seg" role="group" aria-labelledby="set-lang-l"><button type="button" data-lang="ko" lang="ko">한국어</button><button type="button" data-lang="en" lang="en">English</button></div>
+              <p id="set-lang-note" class="set-note" data-i18n="set.langNote" hidden>판 중에는 로비에서 바꿀 수 있습니다</p></div></div>
+          </div>
+          <button id="set-back" class="lobby-btn" type="button"><span data-i18n="set.back">돌아가기</span><kbd>Esc</kbd></button>
+        </section>
+      </div>
+      <div id="achievements" class="sheet-layer" hidden>
+        <div class="lobby-ink wide" aria-hidden="true"><i class="ink-a"></i><i class="ink-b"></i></div>
+        <section class="sheet ach-sheet" aria-labelledby="ach-title">
+          <h2 id="ach-title" data-i18n="ach.title">도전과제</h2>
+          <p id="ach-progress" class="ach-progress"></p>
+          <ol id="ach-list" class="ach-list"></ol>
+          <button id="ach-back" class="lobby-btn" type="button"><span data-i18n="ach.back">로비로</span></button>
+        </section>
+      </div>
+      <div id="over" hidden>
+        <div class="lobby-ink" aria-hidden="true"><i class="ink-a"></i><i class="ink-b"></i></div>
+        <article class="bill" aria-labelledby="over-title">
+          <header class="bill-head">
+            <p class="bill-shop" data-i18n="over.ledger">주인의 장부 · 오늘 밤 계산</p>
+            <h1 id="over-title" data-i18n="over.title">먹혔습니다</h1>
+            <p class="sub" id="over-sub" data-i18n="over.sub">상점 주인이 마지막 손님을 삼켰다</p>
+            <span id="over-stamp" class="stamp" aria-hidden="true"></span>
+          </header>
+          <dl class="bill-rows">
+            <div><dt data-i18n="over.night">버틴 밤</dt><dd id="over-night">0</dd></div>
+            <div><dt data-i18n="over.opened">연 상자</dt><dd id="over-opened">0</dd></div>
+            <div><dt data-i18n="over.peak">최고 골드</dt><dd id="over-peak">0</dd></div>
+            <div><dt data-i18n="over.mult">누적 배수</dt><dd id="over-mult">×1.00</dd></div>
+            <div><dt data-i18n="over.build">빌드</dt><dd id="over-build">-</dd></div>
+          </dl>
+          <div id="over-ach" class="bill-ach" hidden></div>
+          <div class="bill-teeth">
+            <span id="over-drops" class="drops" aria-hidden="true"></span>
+            <p id="over-teeth" class="teeth-earned"></p>
+          </div>
+          <div class="bill-actions">
+            <button id="to-menu" type="button" data-i18n="over.toMenu">로비로</button>
+            <button id="restart" type="button"><span data-i18n="over.restart">바로 다시 하기</span> <kbd>R</kbd></button>
+          </div>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>
